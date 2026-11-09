@@ -17,7 +17,6 @@ const FETCH_QUERY = `
     p.bg_gradient_angle, p.bg_image_url,
     p.header_main_text,       p.header_main_color,
     p.header_secondary_text,  p.header_secondary_color,
-    p.header_image_url,       p.header_image_height,
     p.legal_enabled, p.legal_text, p.legal_color, p.legal_link,
     p.legal_reg_logo1_link, p.legal_reg_logo2_link,
     p.created_at, p.updated_at,
@@ -25,8 +24,9 @@ const FETCH_QUERY = `
     b.section_bg_color,
     b.title_text,     b.title_text_color,
     b.subtitle_text,  b.subtitle_text_color,
-    b.cta_text,       b.cta_text_color,
-    b.strip_color_1,  b.strip_color_2,
+    b.cta_text,       b.cta_text_color, b.cta_button_color,
+    b.gradient_color_1, b.gradient_color_2, b.gradient_angle,
+    b.strip_color_1,
     b.logo_image_url, b.click_url
   FROM bp_promotions p
   LEFT JOIN bp_bookies b ON b.promotion_id = p.id
@@ -56,8 +56,6 @@ function groupRows(rows) {
         header: {
           mainTitle:      { text: r.header_main_text,      color: r.header_main_color },
           secondaryTitle: { text: r.header_secondary_text, color: r.header_secondary_color },
-          imageUrl:       r.header_image_url,
-          imageHeight:    r.header_image_height || 110,
         },
         legal: {
           enabled: !!r.legal_enabled,
@@ -78,15 +76,17 @@ function groupRows(rows) {
       map.get(r.id).bookies.push({
         position:       r.position,
         bmid:           r.bmid,
-        sectionBgColor: r.section_bg_color || '#12193A',
         titleText:      r.title_text,
         titleTextColor: r.title_text_color,
         subtitleText:      r.subtitle_text,
         subtitleTextColor: r.subtitle_text_color || null,
         ctaText:        r.cta_text,
         ctaTextColor:   r.cta_text_color,
-        stripColor:     r.strip_color_1 || null,
-        stripColors:    [r.strip_color_1].filter(Boolean),
+        ctaButtonColor: r.cta_button_color || '#2196FF',
+        gradientColor1: r.gradient_color_1
+          || (r.strip_color_1 && String(r.strip_color_1).toUpperCase() !== '#000000' ? r.strip_color_1 : null),
+        gradientColor2: r.gradient_color_2 || null,
+        gradientAngle:  r.gradient_angle != null ? Number(r.gradient_angle) : 180,
         logoImageUrl:   r.logo_image_url,
         clickUrl:       r.click_url,
       });
@@ -117,8 +117,6 @@ function promoParams(body) {
     h.mainTitle?.color     || '#ffffff',
     h.secondaryTitle?.text || '',
     h.secondaryTitle?.color|| '#ffffff',
-    h.imageUrl             || null,
-    h.imageHeight != null ? Number(h.imageHeight) : 110,
     l.enabled ? 1 : 0,
     l.text  || null,
     l.color || null,
@@ -129,11 +127,13 @@ function promoParams(body) {
   ];
 }
 
-const { toHexColor, toHexColorOrNull } = require('../services/bp/formatRuntime');
+const {
+  toHexColor, toHexColorOrNull, darkenHex, CARD_GRADIENT_ANGLE,
+} = require('../services/bp/formatRuntime');
 
 async function insertBookies(conn, promotionId, bookies) {
   if (!Array.isArray(bookies) || bookies.length === 0) return;
-  // CMS has MSSQL — persist brand primary as strip when editor left it blank.
+  // CMS has MSSQL — persist the bookmaker primary as the gradient top when the editor left it blank.
   let brandCache = null;
   try {
     brandCache = require('../services/bookmakerBrandCache');
@@ -141,14 +141,20 @@ async function insertBookies(conn, promotionId, bookies) {
     brandCache = null;
   }
   const values = bookies.map((b) => {
-    let strip = toHexColorOrNull(b.stripColor || b.stripColors?.[0] || null);
-    if (!strip && brandCache && b.bmid != null) {
-      strip = brandCache.brandColor(b.bmid);
+    let top = toHexColorOrNull(b.gradientColor1);
+    if (!top) {
+      const legacy = toHexColorOrNull(b.stripColor || b.stripColors?.[0] || null);
+      if (legacy && legacy !== '#000000') top = legacy;
     }
+    if (!top && brandCache && b.bmid != null) {
+      top = brandCache.brandColor(b.bmid);
+    }
+    const bottom = toHexColorOrNull(b.gradientColor2) || (top ? darkenHex(top) : null);
+    const angleRaw = Number(b.gradientAngle);
+    const angle = Number.isFinite(angleRaw) ? angleRaw : CARD_GRADIENT_ANGLE;
     return [
       promotionId,
       b.position,
-      toHexColor(b.sectionBgColor) || '#12193A',
       b.bmid,
       b.titleText       || '',
       toHexColor(b.titleTextColor) || '#ffffff',
@@ -156,17 +162,20 @@ async function insertBookies(conn, promotionId, bookies) {
       toHexColorOrNull(b.subtitleTextColor),
       b.ctaText         || '',
       toHexColor(b.ctaTextColor) || '#ffffff',
-      strip,
-      null, // strip_color_2 unused — single Strip_Color in runtime API
+      toHexColor(b.ctaButtonColor) || '#2196FF',
+      top,
+      bottom,
+      angle,
       (b.logoImageUrl || '').trim() || null,
       b.clickUrl        || '',
     ];
   });
   await conn.query(
     `INSERT INTO bp_bookies
-       (promotion_id, position, section_bg_color, bmid,
+       (promotion_id, position, bmid,
         title_text, title_text_color, subtitle_text, subtitle_text_color,
-        cta_text, cta_text_color, strip_color_1, strip_color_2,
+        cta_text, cta_text_color, cta_button_color,
+        gradient_color_1, gradient_color_2, gradient_angle,
         logo_image_url, click_url)
      VALUES ?`,
     [values]
@@ -273,9 +282,9 @@ router.post('/promotions', async (req, res, next) => {
           bg_type, bg_gradient_color1, bg_gradient_color2, bg_gradient_angle, bg_image_url,
           header_main_text, header_main_color,
           header_secondary_text, header_secondary_color,
-          header_image_url, header_image_height, legal_enabled, legal_text, legal_color, legal_link,
+          legal_enabled, legal_text, legal_color, legal_link,
           legal_reg_logo1_link, legal_reg_logo2_link, active)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       promoParams(req.body)
     );
     await insertBookies(conn, result.insertId, req.body.bookies);
@@ -299,7 +308,7 @@ router.put('/promotions/:id', async (req, res, next) => {
          bg_type=?, bg_gradient_color1=?, bg_gradient_color2=?, bg_gradient_angle=?, bg_image_url=?,
          header_main_text=?, header_main_color=?,
          header_secondary_text=?, header_secondary_color=?,
-         header_image_url=?, header_image_height=?, legal_enabled=?, legal_text=?, legal_color=?, legal_link=?,
+         legal_enabled=?, legal_text=?, legal_color=?, legal_link=?,
          legal_reg_logo1_link=?, legal_reg_logo2_link=?, active=?
        WHERE id=?`,
       [...promoParams(req.body), req.params.id]

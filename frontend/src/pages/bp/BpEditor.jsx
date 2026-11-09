@@ -13,13 +13,27 @@ import { DBA_PLATFORMS } from '../../data/dbaData';
 import './365-sans.css';
 
 // Auto-derived from the selected bookmaker's BMID — no manual logo upload needed.
-const BOOKMAKER_LOGO_BASE = 'https://imagecache.365scores.com/image/upload/f_webp,w_80,c_limit,q_auto,dpr_2,d_Bookmakers:Round:default.png/v101/Bookmakers/';
-const bookmakerLogoUrl = (bmid) => (bmid !== null && bmid !== undefined && bmid !== '' ? `${BOOKMAKER_LOGO_BASE}${bmid}` : null);
+// `noBg` is the transparent BookMakers/NoBG asset; otherwise the round logo.
+const BOOKMAKER_LOGO_TRANSFORMS = 'f_webp,w_200,c_limit,q_auto,dpr_2';
+function bookmakerLogoUrl(bmid, { noBg = false } = {}) {
+  if (bmid == null || bmid === '') return null;
+  const id = Number(bmid);
+  if (!Number.isFinite(id)) return null;
+  if (noBg) {
+    return `https://imagecache.365scores.com/image/upload/${BOOKMAKER_LOGO_TRANSFORMS}/v101/BookMakers/NoBG/${id}`;
+  }
+  return `https://imagecache.365scores.com/image/upload/${BOOKMAKER_LOGO_TRANSFORMS},d_Bookmakers:Round:default.png/v101/Bookmakers/${id}`;
+}
 
-// Strip background auto-derived from T_BET_BOOKMAKERS.COLOR (primary colour),
-// exposed as `brandColor` on bookmakerOptions (see getDbaBookmakerPool mapping below).
-const bookmakerBrandColor = (bmid, bookmakerOptions) =>
-  bookmakerOptions?.find((o) => o.bmid === bmid)?.brandColor || null;
+function isNoBgLogoUrl(url, bmid) {
+  const match = String(url || '').match(/\/NoBG\/(\d+)(?:[/?#]|$)/i);
+  return !!match && Number(match[1]) === Number(bmid);
+}
+
+// Card fill fades top → bottom. The main colour defaults to the bookmaker logo
+// background and can be overridden; the bottom stop is a darker shade of it.
+const bookmakerLogoBg = (bmid, bookmakerOptions) =>
+  bookmakerOptions?.find((o) => o.bmid === bmid)?.logoBg || null;
 
 // Real production CID (T_COUNTRIES.COUNTRY_ID) for Italy — drives the
 // Italy-only regulatory logos, matching the same constant in bpService.js.
@@ -108,6 +122,26 @@ function toHexColor(input) {
   return raw.toUpperCase();
 }
 
+const CARD_GRADIENT_DARKEN = 0.42;
+const CTA_BUTTON_BG = '#2196FF';
+
+/** Scale #RRGGBB toward black. Matches formatRuntime.darkenHex. */
+function darkenHex(input, amount = CARD_GRADIENT_DARKEN) {
+  const hex = toHexColor(input);
+  if (!/^#[0-9A-F]{6}$/.test(hex)) return '#000000';
+  const scale = 1 - amount;
+  const n = parseInt(hex.slice(1), 16);
+  const byte = (c) => Math.max(0, Math.min(255, Math.round(c * scale))).toString(16).padStart(2, '0').toUpperCase();
+  return `#${byte((n >> 16) & 255)}${byte((n >> 8) & 255)}${byte(n & 255)}`;
+}
+
+function cardGradient(bookie, bookmakerOptions) {
+  const logoBg = toHexColor(bookmakerLogoBg(bookie.bmid, bookmakerOptions) || '');
+  const override = toHexColor(bookie.gradientColor1 || '');
+  const top = override || logoBg || '#1B2A4A';
+  return { top, bottom: darkenHex(top), logoBg };
+}
+
 function ColField({ label, help, value, onChange }) {
   const hex = toHexColor(value) || '#000000';
   const pickerValue = /^#[0-9A-F]{6}$/.test(hex) ? hex : '#000000';
@@ -136,52 +170,112 @@ function ColField({ label, help, value, onChange }) {
 
 // ── Interstitial preview ──────────────────────────────────────────────────────
 
-function BookiePreviewCard({ bookie, index, bookmakerOptions }) {
-  const stripBg = bookie.stripColor || (bookie.stripColors || [])[0]
-    || bookmakerBrandColor(bookie.bmid, bookmakerOptions) || '#333333';
-  const contentBg = bookie.sectionBgColor || '#000000';
-  const logoSrc = bookie.logoImageUrl || bookmakerLogoUrl(bookie.bmid);
+function BookiePreviewCard({ bookie, index, featured, bookmakerOptions }) {
+  const { top, bottom } = cardGradient(bookie, bookmakerOptions);
+  const customLogo = (bookie.logoImageUrl || '').trim();
+  const withBgLogo = bookmakerLogoUrl(bookie.bmid);
+  const noBgLogo = bookmakerLogoUrl(bookie.bmid, { noBg: true });
+  const logoSrc = customLogo || (bookie.useNoBgLogo ? noBgLogo : withBgLogo);
+  const logoH = featured ? nativePx(96) : nativePx(72);
+  // The round logo sets the box. A no-background or custom file is scaled inside it.
+  const fitToWithBg = Boolean(withBgLogo && logoSrc && logoSrc !== withBgLogo);
 
   return (
-    <Box sx={{ borderRadius: '10px', overflow: 'hidden', mb: nativePx(32) }}>
-      {/* Top strip: logo left, CTA right — 80px native */}
+    <Box sx={{
+      flex: featured ? 1.45 : 1,
+      minHeight: 0,
+      borderRadius: nativePx(20),
+      overflow: 'hidden',
+      background: `linear-gradient(to bottom, ${top} 0%, ${bottom} 100%)`,
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+      px: nativePx(22),
+      pt: featured ? nativePx(20) : nativePx(14),
+      pb: featured ? nativePx(16) : nativePx(12),
+      textAlign: 'center',
+    }}>
       <Box sx={{
-        bgcolor: stripBg,
-        height: nativePx(80), flexShrink: 0,
-        px: 1.5,
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1,
+        height: logoH,
+        maxHeight: logoH,
+        width: '100%',
+        minHeight: 0,
+        overflow: 'hidden',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+        mb: nativePx(8),
       }}>
-        <Box sx={{ height: 26, display: 'flex', alignItems: 'center', flex: 1, minWidth: 0 }}>
-          {logoSrc
-            ? <img src={logoSrc} alt=""
-                style={{ height: '100%', width: 'auto', maxWidth: 110, objectFit: 'contain' }} />
-            : <Typography fontSize="0.62rem" fontWeight={700} color="#fff">{`BK${index + 1}`}</Typography>
-          }
-        </Box>
-        <Box sx={{ bgcolor: '#fff', borderRadius: 10, px: 1.25, py: 0.35, flexShrink: 0 }}>
-          <Typography fontSize={nativePx(20)} fontWeight={400} color="#111">
-            {bookie.ctaText || 'Visit Site'}
-          </Typography>
-        </Box>
+        {logoSrc ? (
+          <Box sx={{ position: 'relative', height: '100%', maxWidth: '78%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <img
+              src={fitToWithBg ? withBgLogo : logoSrc}
+              alt=""
+              style={{
+                height: '100%',
+                width: 'auto',
+                maxWidth: '100%',
+                maxHeight: '100%',
+                objectFit: 'contain',
+                visibility: fitToWithBg ? 'hidden' : 'visible',
+              }}
+            />
+            {fitToWithBg && (
+              <img
+                src={logoSrc}
+                alt=""
+                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'center' }}
+              />
+            )}
+          </Box>
+        ) : (
+          <Typography fontSize={logoH} fontWeight={800} color="#fff" lineHeight={1}>{`BK${index + 1}`}</Typography>
+        )}
       </Box>
 
-      {/* Content area: title + description (description also carries T&Cs) — 180px native */}
-      <Box sx={{
-        bgcolor: contentBg, height: nativePx(180), overflow: 'hidden', flexShrink: 0,
-        px: 1.5, pt: 0.9, pb: 1.1,
-        wordBreak: 'break-word', overflowWrap: 'break-word',
-        textAlign: 'center',
-      }}>
-        <Typography fontSize={nativePx(28)} fontWeight={600} color={bookie.titleTextColor || '#fff'}
-          lineHeight={1.2} mb={0.35}>
-          {bookie.titleText || `Bonus Offer ${index + 1}`}
+      <Typography
+        fontSize={featured ? nativePx(30) : nativePx(26)}
+        fontWeight={700}
+        color={bookie.titleTextColor || '#fff'}
+        lineHeight={1.15}
+        sx={{ flexShrink: 0, wordBreak: 'break-word' }}
+      >
+        {bookie.titleText || `Bonus Offer ${index + 1}`}
+      </Typography>
+      {bookie.subtitleText && (
+        <Typography
+          fontSize={featured ? nativePx(18) : nativePx(16)}
+          fontWeight={400}
+          color={bookie.subtitleTextColor || '#FFFFFFCC'}
+          lineHeight={1.3}
+          sx={{ mt: nativePx(6), flex: '0 1 auto', minHeight: 0, overflow: 'hidden', wordBreak: 'break-word' }}
+        >
+          {bookie.subtitleText}
         </Typography>
-        {bookie.subtitleText && (
-          <Typography fontSize={nativePx(20)} fontWeight={400} color={bookie.subtitleTextColor || '#A6A6A6'}
-            lineHeight={1.4} mb={0.25}>
-            {bookie.subtitleText}
-          </Typography>
-        )}
+      )}
+
+      <Box sx={{ flex: '1 1 auto', minHeight: nativePx(8) }} />
+
+      <Box sx={{
+        bgcolor: toHexColor(bookie.ctaButtonColor) || CTA_BUTTON_BG,
+        border: '1px solid rgba(255,255,255,0.92)',
+        borderRadius: 999,
+        width: '72%',
+        flexShrink: 0,
+        py: featured ? nativePx(12) : nativePx(9),
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}>
+        <Typography
+          fontSize={featured ? nativePx(22) : nativePx(20)}
+          fontWeight={600}
+          color={bookie.ctaTextColor || '#FFFFFF'}
+          lineHeight={1.1}
+        >
+          {bookie.ctaText || 'Visit Site'}
+        </Typography>
       </Box>
     </Box>
   );
@@ -209,10 +303,6 @@ const PREVIEW_H = 540;
 const NATIVE_SCALE = PREVIEW_W / 640;
 const nativePx = (px) => `${+(px * NATIVE_SCALE).toFixed(2)}px`;
 
-// Client renders the header image/badge at a fixed height — not sent by the
-// server and not configurable per-promotion.
-const HEADER_IMAGE_HEIGHT = 110;
-
 function InterstitialPreview({ form, bookmakerOptions }) {
   const { header, bookies, legal, cid } = form;
 
@@ -239,37 +329,32 @@ function InterstitialPreview({ form, bookmakerOptions }) {
         background: 'radial-gradient(ellipse, rgba(30,100,255,0.35) 0%, transparent 70%)',
         pointerEvents: 'none' }} />
 
-      {/* Header image / badge — optional; takes no space when unset. Fixed
-          height (client-side constant, not sent by the server). */}
-      {header.imageUrl && (
-        <Box sx={{ height: HEADER_IMAGE_HEIGHT, flexShrink: 0, position: 'relative', overflow: 'hidden' }}>
-          <img src={header.imageUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-        </Box>
-      )}
-
-      {/* Titles */}
-      {/* No header image: 120px native from the very top of the interstitial to the headline. */}
-      <Box sx={{ px: 1.75, pt: header.imageUrl ? 1.25 : nativePx(120), pb: 0.75, textAlign: 'center', flexShrink: 0 }}>
+      {/* 120px native from the top of the interstitial to the headline. */}
+      <Box sx={{ px: 1.75, pt: nativePx(120), pb: nativePx(12), textAlign: 'center', flexShrink: 0 }}>
         <Typography
-          // No header image: main title is the hero text — 48px native, DemiBold.
-          // With a header image/badge above it, the title stays smaller so the badge keeps focus.
-          fontSize={header.imageUrl ? '1rem' : nativePx(48)}
-          fontWeight={header.imageUrl ? 900 : 600}
+          fontSize={nativePx(48)}
+          fontWeight={600}
           lineHeight={1.1}
           color={header.mainTitle?.color || '#fff'}
           letterSpacing="0.01em">
           {header.mainTitle?.text || 'Biggest Signup Bonus'}
         </Typography>
-        <Typography fontSize={nativePx(32)} fontWeight={400} color={header.secondaryTitle?.color || '#CCCCCC'} mt={0.4} mb={1}>
+        <Typography fontSize={nativePx(32)} fontWeight={400} color={header.secondaryTitle?.color || '#CCCCCC'} mt={0.4}>
           {header.secondaryTitle?.text || 'Compare Offers & Claim Your Bonus'}
         </Typography>
       </Box>
 
-      {/* Bookmaker cards — fills remaining space; legal pinned to bottom */}
-      <Box sx={{ flex: 1, minHeight: 0, px: 1.25, pb: 1.25, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-        <Box sx={{ flex: 1, overflow: 'hidden' }}>
+      {/* Bookmaker cards — first card is larger; legal pinned to bottom */}
+      <Box sx={{ flex: 1, minHeight: 0, px: nativePx(20), pb: nativePx(16), display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: nativePx(18) }}>
           {[0, 1, 2].map((i) => (
-            <BookiePreviewCard key={i} bookie={bookies[i] || {}} index={i} bookmakerOptions={bookmakerOptions} />
+            <BookiePreviewCard
+              key={i}
+              bookie={bookies[i] || {}}
+              index={i}
+              featured={i === 0}
+              bookmakerOptions={bookmakerOptions}
+            />
           ))}
         </Box>
         {legal?.enabled && (
@@ -297,16 +382,12 @@ function InterstitialPreview({ form, bookmakerOptions }) {
 function BookieSection({ index, bookie, onChange, bookmakerOptions, clickUrlError }) {
   const set = (key, val) => onChange({ ...bookie, [key]: val });
   const selectedOption = bookmakerOptions.find((o) => o.bmid === bookie.bmid) || null;
-  // Empty stripColor / logoImageUrl = use bookmaker DB defaults at runtime.
-  const setStripColor = (val) => {
+  const gradient = cardGradient(bookie, bookmakerOptions);
+  const setGradientMain = (val) => {
     const hex = toHexColor(val);
-    const brand = toHexColor(selectedOption?.brandColor || '');
-    // Matching the bookmaker primary colour (or empty) = no override.
-    const isDefault = !hex || (brand && hex === brand);
-    onChange({ ...bookie, stripColor: isDefault ? '' : hex, stripColors: isDefault ? [] : [hex] });
+    const isDefault = !hex || (gradient.logoBg && hex === gradient.logoBg);
+    onChange({ ...bookie, gradientColor1: isDefault ? '' : hex });
   };
-  const stripOverride = bookie.stripColor || (bookie.stripColors || [])[0] || '';
-  const stripDisplay = stripOverride || selectedOption?.brandColor || '#000000';
 
   return (
     <Box sx={{ border: '1px solid #E5E5E5', borderRadius: 2, p: 2 }}>
@@ -322,9 +403,7 @@ function BookieSection({ index, bookie, onChange, bookmakerOptions, clickUrlErro
             onChange={(_, opt) => onChange({
               ...bookie,
               bmid: opt?.bmid ?? null,
-              // Clear overrides so strip/logo re-default from the new bookmaker.
-              stripColor: '',
-              stripColors: [],
+              gradientColor1: '',
               logoImageUrl: '',
             })}
             getOptionLabel={(o) => `${o.name} (BMID ${o.bmid})`}
@@ -333,7 +412,7 @@ function BookieSection({ index, bookie, onChange, bookmakerOptions, clickUrlErro
               <Box component="li" {...props} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Box sx={{
                   width: 24, height: 24, borderRadius: 0.5, flexShrink: 0,
-                  bgcolor: o.brandColor, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  bgcolor: o.logoBg, display: 'flex', alignItems: 'center', justifyContent: 'center',
                 }}>
                   <Typography fontSize="0.55rem" fontWeight={700} color={o.logoFg || '#fff'}>{o.initials}</Typography>
                 </Box>
@@ -348,8 +427,12 @@ function BookieSection({ index, bookie, onChange, bookmakerOptions, clickUrlErro
             )}
           />
         </Field>
-        <ColField label="Content area background" value={bookie.sectionBgColor || '#12193A'}
-          onChange={(v) => set('sectionBgColor', v)} />
+        <ColField
+          label="Gradient colour"
+          help="Main colour at the top of the card. It fades straight down to a darker shade. Defaults to the logo background — clear the field to use that."
+          value={gradient.top}
+          onChange={setGradientMain}
+        />
         <Field label="Title text">
           <TextField size="small" fullWidth value={bookie.titleText || ''}
             onChange={(e) => set('titleText', e.target.value)} placeholder="e.g. Bonus up to €500" />
@@ -371,22 +454,68 @@ function BookieSection({ index, bookie, onChange, bookmakerOptions, clickUrlErro
           <TextField size="small" fullWidth value={bookie.ctaText || ''}
             onChange={(e) => set('ctaText', e.target.value)} />
         </Field>
+        <ColField label="CTA button colour" value={bookie.ctaButtonColor || CTA_BUTTON_BG}
+          onChange={(v) => set('ctaButtonColor', toHexColor(v) || CTA_BUTTON_BG)} />
         <ColField label="CTA text colour" value={bookie.ctaTextColor || '#ffffff'}
           onChange={(v) => set('ctaTextColor', v)} />
-        <ColField
-          label="Strip colour"
-          help="Defaults to the bookmaker's primary colour from the DB — only set this to override. Clear the field to use the default."
-          value={stripDisplay}
-          onChange={setStripColor}
-        />
+        <Field
+          label="Logo"
+          help="With background is the round logo. No background is the transparent mark. A URL below replaces either one."
+        >
+          <Stack direction="row" spacing={1}>
+            {[
+              { noBg: false, label: 'With background' },
+              { noBg: true, label: 'No background' },
+            ].map((opt) => {
+              const active = !!bookie.useNoBgLogo === opt.noBg;
+              const url = bookmakerLogoUrl(bookie.bmid, { noBg: opt.noBg });
+              return (
+                <Box
+                  key={opt.label}
+                  onClick={() => bookie.bmid && set('useNoBgLogo', opt.noBg)}
+                  sx={{
+                    flex: 1,
+                    cursor: bookie.bmid ? 'pointer' : 'default',
+                    opacity: bookie.bmid ? 1 : 0.45,
+                    border: '2px solid',
+                    borderColor: active ? 'primary.main' : '#E5E5E5',
+                    borderRadius: 1.5,
+                    p: 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 0.75,
+                    backgroundImage: opt.noBg
+                      ? 'repeating-conic-gradient(#EEE 0 25%, #FFF 0 50%)'
+                      : 'none',
+                    backgroundSize: opt.noBg ? '10px 10px' : 'auto',
+                  }}
+                >
+                  <Box sx={{
+                    height: 40,
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}>
+                    {url
+                      ? <Box component="img" src={url} alt="" sx={{ height: 36, width: 'auto', maxWidth: '90%', objectFit: 'contain' }} />
+                      : <Typography fontSize="0.7rem" color="text.secondary">Select a bookmaker</Typography>}
+                  </Box>
+                  <Typography fontSize="0.72rem" fontWeight={active ? 700 : 500}>{opt.label}</Typography>
+                </Box>
+              );
+            })}
+          </Stack>
+        </Field>
         <Field
           label="Logo image URL"
-          help="Defaults to the bookmaker logo from the DB — only set this to override. Leave blank to use the default."
+          help="Optional. Leave blank to use the logo selected above."
         >
           <TextField
             size="small"
             fullWidth
-            placeholder={bookmakerLogoUrl(bookie.bmid) || 'https://…'}
+            placeholder={bookmakerLogoUrl(bookie.bmid, { noBg: !!bookie.useNoBgLogo }) || 'https://…'}
             value={bookie.logoImageUrl || ''}
             onChange={(e) => set('logoImageUrl', e.target.value)}
           />
@@ -410,10 +539,12 @@ function BookieSection({ index, bookie, onChange, bookmakerOptions, clickUrlErro
 
 // ── Default form state ────────────────────────────────────────────────────────
 
-const DEFAULT_BOOKIE = { position: 0, bmid: '', sectionBgColor: '#12193A',
+const DEFAULT_BOOKIE = { position: 0, bmid: '',
   titleText: '', titleTextColor: '#FFFFFF',
   subtitleText: '', subtitleTextColor: '#999999', ctaText: '', ctaTextColor: '#FFFFFF',
-  stripColor: '', stripColors: [], logoImageUrl: '', clickUrl: '' };
+  ctaButtonColor: '#2196FF',
+  gradientColor1: '', gradientColor2: '', gradientAngle: 180,
+  logoImageUrl: '', useNoBgLogo: false, clickUrl: '' };
 
 const DEFAULT_FORM = {
   name: '',
@@ -434,8 +565,6 @@ const DEFAULT_FORM = {
   header: {
     mainTitle:      { text: '', color: '#ffffff' },
     secondaryTitle: { text: '', color: '#ffffff' },
-    imageUrl: '',
-    imageHeight: 110,
   },
   legal: {
     enabled: false, text: '', color: '#ffffff', link: '',
@@ -455,7 +584,8 @@ function promoToForm(promo) {
   const bookies = [1, 2, 3].map((pos) => {
     const found = promo.bookies?.find((b) => b.position === pos);
     if (!found) return { ...DEFAULT_BOOKIE, position: pos };
-    const stripOverride = found.stripColor || (found.stripColors || [])[0] || '';
+    const legacyStrip = toHexColor(found.stripColor || (found.stripColors || [])[0] || '');
+    const legacyTop = found.gradientColor1 || (legacyStrip && legacyStrip !== '#000000' ? legacyStrip : '');
     return {
       ...DEFAULT_BOOKIE,
       ...found,
@@ -463,10 +593,12 @@ function promoToForm(promo) {
       subtitleTextColor: toHexColor(found.subtitleTextColor) || '#999999',
       titleTextColor: toHexColor(found.titleTextColor) || '#FFFFFF',
       ctaTextColor: toHexColor(found.ctaTextColor) || '#FFFFFF',
-      sectionBgColor: toHexColor(found.sectionBgColor) || '#12193A',
-      stripColor: toHexColor(stripOverride) || '',
-      stripColors: toHexColor(stripOverride) ? [toHexColor(stripOverride)] : [],
-      logoImageUrl: found.logoImageUrl || '',
+      ctaButtonColor: toHexColor(found.ctaButtonColor) || '#2196FF',
+      gradientColor1: toHexColor(legacyTop) || '',
+      gradientColor2: toHexColor(found.gradientColor2) || '',
+      gradientAngle: found.gradientAngle ?? 180,
+      useNoBgLogo: isNoBgLogoUrl(found.logoImageUrl, found.bmid),
+      logoImageUrl: isNoBgLogoUrl(found.logoImageUrl, found.bmid) ? '' : (found.logoImageUrl || ''),
     };
   });
   return {
@@ -489,8 +621,6 @@ function promoToForm(promo) {
     header: {
       mainTitle:      { text: promo.header?.mainTitle?.text || '',      color: toHexColor(promo.header?.mainTitle?.color) || '#ffffff' },
       secondaryTitle: { text: promo.header?.secondaryTitle?.text || '', color: toHexColor(promo.header?.secondaryTitle?.color) || '#ffffff' },
-      imageUrl:    promo.header?.imageUrl || '',
-      imageHeight: promo.header?.imageHeight ?? 110,
     },
     legal: {
       enabled: !!promo.legal?.enabled,
@@ -506,7 +636,7 @@ function promoToForm(promo) {
   };
 }
 
-function formToPayload(form) {
+function formToPayload(form, bookmakerOptions) {
   return {
     ...form,
     cid: form.cid !== '' ? Number(form.cid) : null,
@@ -519,7 +649,6 @@ function formToPayload(form) {
     bgGradientColor1: toHexColor(form.bgGradientColor1) || null,
     bgGradientColor2: toHexColor(form.bgGradientColor2) || null,
     header: {
-      ...form.header,
       mainTitle: {
         text: form.header?.mainTitle?.text || '',
         color: toHexColor(form.header?.mainTitle?.color) || '#ffffff',
@@ -534,18 +663,22 @@ function formToPayload(form) {
       color: toHexColor(form.legal.color) || '#ffffff',
     } : form.legal,
     bookies: form.bookies.map((b, i) => {
-      const strip = toHexColor(b.stripColor || (b.stripColors || [])[0] || '') || null;
+      const { stripColor, stripColors, sectionBgColor, gradientColor2, gradientAngle, useNoBgLogo, ...rest } = b;
+      void stripColor; void stripColors; void sectionBgColor; void gradientColor2; void gradientAngle; void useNoBgLogo;
+      const { top, bottom } = cardGradient(b, bookmakerOptions);
       return {
-        ...b,
+        ...rest,
         position: i + 1,
         bmid: b.bmid !== '' ? Number(b.bmid) : null,
-        sectionBgColor: toHexColor(b.sectionBgColor) || '#12193A',
         titleTextColor: toHexColor(b.titleTextColor) || '#ffffff',
         subtitleTextColor: toHexColor(b.subtitleTextColor) || null,
         ctaTextColor: toHexColor(b.ctaTextColor) || '#ffffff',
-        stripColor: strip,
-        stripColors: strip ? [strip] : [],
-        logoImageUrl: (b.logoImageUrl || '').trim() || null,
+        ctaButtonColor: toHexColor(b.ctaButtonColor) || '#2196FF',
+        gradientColor1: top,
+        gradientColor2: bottom,
+        gradientAngle: 180,
+        logoImageUrl: (b.logoImageUrl || '').trim()
+          || (useNoBgLogo ? bookmakerLogoUrl(b.bmid, { noBg: true }) : null),
       };
     }),
   };
@@ -581,7 +714,6 @@ function BpEditorInner({ initial, isNew, bookmakerOptions, countries, languages,
   }, [form, draftKey]);
 
   const set = (key, val) => setForm((f) => ({ ...f, [key]: val }));
-  const setHeader = (key, val) => setForm((f) => ({ ...f, header: { ...f.header, [key]: val } }));
   const setHeaderTitle = (which, key, val) =>
     setForm((f) => ({ ...f, header: { ...f.header, [which]: { ...f.header[which], [key]: val } } }));
   const setBookie = (index, val) =>
@@ -608,7 +740,7 @@ function BpEditorInner({ initial, isNew, bookmakerOptions, countries, languages,
     setErrors({ name: false, bookieClickUrls: [false, false, false] });
     setSaving(true);
     try {
-      const payload = formToPayload(form);
+      const payload = formToPayload(form, bookmakerOptions);
       if (isNew) {
         await apiService.createBpPromotion(payload);
       } else {
@@ -755,11 +887,6 @@ function BpEditorInner({ initial, isNew, bookmakerOptions, countries, languages,
             </Field>
             <ColField label="Secondary title colour" value={form.header.secondaryTitle.color}
               onChange={(v) => setHeaderTitle('secondaryTitle', 'color', v)} />
-            <Field label="Header image / badge URL" help="Optional — e.g. a 'Special Offer / Limited Time' badge graphic. Leave blank for a plain text header with no reserved space above it. Rendered at a fixed height set by the client — not configurable here.">
-              <TextField size="small" fullWidth placeholder="https://…"
-                value={form.header.imageUrl}
-                onChange={(e) => setHeader('imageUrl', e.target.value)} />
-            </Field>
           </Section>
 
           <Section title="Page style">
@@ -1002,6 +1129,7 @@ export default function BpEditor() {
         const opts = (Array.isArray(bms) ? bms : []).map((bm) => ({
           bmid:       parseInt(bm.id.replace('bk_', ''), 10),
           name:       bm.name,
+          logoBg:     bm.defaultLogo?.bg || bm.brandColor || null,
           brandColor: bm.brandColor || bm.defaultLogo?.bg,
           logoFg:     bm.defaultLogo?.fg || '#ffffff',
           initials:   bm.defaultLogo?.initials || bm.name?.slice(0, 3).toUpperCase(),

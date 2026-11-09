@@ -1,5 +1,5 @@
 // In-memory map of bookmaker BMID → primary brand colour from T_BET_BOOKMAKERS.
-// Used by BP runtime to default Strip_Color / Logo_Image_URL when the CMS
+// Used by BP runtime to default the card gradient / Logo_Image_URL when the CMS
 // has not stored an override.
 
 const { getPool } = require('../db');
@@ -8,7 +8,7 @@ const REFRESH_INTERVAL_MS = 30 * 60 * 1000;
 
 // Same CDN pattern the BP Editor preview uses.
 const LOGO_BASE =
-  'https://imagecache.365scores.com/image/upload/f_webp,w_80,c_limit,q_auto,dpr_2,d_Bookmakers:Round:default.png/v101/Bookmakers/';
+  'https://imagecache.365scores.com/image/upload/f_webp,w_200,c_limit,q_auto,dpr_2,d_Bookmakers:Round:default.png/v101/Bookmakers/';
 
 /** T_BET_BOOKMAKERS.COLOR is a signed 32-bit ARGB int → #RRGGBB. */
 function argbToHex(raw) {
