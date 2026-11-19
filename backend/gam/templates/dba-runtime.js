@@ -412,7 +412,7 @@
       '.matches[data-layout="banner"] .dba-v-gap { display: none; }' +
       '.matches[data-layout="banner"] .dba-teams {' +
         'position: relative; justify-content: center; gap: 0; margin-top: 0; font-size: 7px;' +
-        'flex-shrink: 0; width: 100%; min-width: 0; min-height: 18px;' +
+        'flex-shrink: 0; width: 100%; min-width: 0; min-height: 20px;' +
       '}' +
       '.matches[data-layout="banner"] .dba-teamblock {' +
         /* width:auto — must override MPU `width:0` or left/right collapse the box
@@ -434,8 +434,8 @@
         'overflow-wrap: break-word; word-break: normal;' +
       '}' +
       '.matches[data-layout="banner"] .dba-team-logo {' +
-        'width: 18px; height: 18px; flex: 0 0 18px;' +
-        'max-width: 18px; max-height: 18px; filter: none;' +
+        'width: 20px; height: 20px; flex: 0 0 20px;' +
+        'max-width: 20px; max-height: 20px; filter: none;' +
       '}' +
       '.matches[data-layout="banner"] .dba-x {' +
         'position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);' +
@@ -467,8 +467,8 @@
       '.ad-shell.legal-band .matches[data-layout="banner"] .dba-card { gap: 0.5px; }' +
       '.ad-shell.legal-band .matches[data-layout="banner"] .dba-pill-anchor { height: 7px; }' +
       '.ad-shell.legal-band .matches[data-layout="banner"] .dba-pill { padding: 0 2.5px; font-size: 5px; left: 0; transform: none; }' +
-      '.ad-shell.legal-band .matches[data-layout="banner"] .dba-teams { gap: 2px; font-size: 6px; min-height: 15px; }' +
-      '.ad-shell.legal-band .matches[data-layout="banner"] .dba-team-logo { width: 15px; height: 15px; flex-basis: 15px; max-width: 15px; max-height: 15px; }' +
+      '.ad-shell.legal-band .matches[data-layout="banner"] .dba-teams { gap: 2px; font-size: 6px; min-height: 17px; }' +
+      '.ad-shell.legal-band .matches[data-layout="banner"] .dba-team-logo { width: 17px; height: 17px; flex-basis: 17px; max-width: 17px; max-height: 17px; }' +
       '.ad-shell.legal-band .matches[data-layout="banner"] .dba-x { font-size: 6px; }' +
       '.ad-shell.legal-band .matches[data-layout="banner"] .dba-odds { height: 6.5px; font-size: 5.5px; font-weight: 600; }' +
       '.ad-shell.legal-band .matches[data-layout="banner"] .dba-odd,' +
@@ -480,8 +480,13 @@
         'height: 100%; min-height: 0; box-sizing: border-box;' +
         'display: flex; flex-direction: column; justify-content: flex-start;' +
         'align-items: stretch; gap: var(--dba-card-gap, 12px); overflow: hidden;' +
+        /* Side pad so neighbouring slides don't kiss mid-swipe. */
+        'padding-left: var(--dba-int-slide-pad-x, 8px);' +
+        'padding-right: var(--dba-int-slide-pad-x, 8px);' +
       '}' +
-      '.matches[data-layout="interstitial"] .dba-slide-welcome { gap: 0; }' +
+      '.matches[data-layout="interstitial"] .dba-slide-welcome {' +
+        'gap: 0; padding-left: 0; padding-right: 0;' +
+      '}' +
       '.matches[data-layout="interstitial"] .dba-card {' +
         'flex: 0 0 auto; min-height: 0; margin: 0;' +
         'box-sizing: border-box;' +
@@ -1352,7 +1357,7 @@
     if (teams.offsetWidth < 1) return;
 
     var centerLocal = teams.offsetWidth / 2;
-    var xGap = 2;
+    var xGap = 3; // px between dash and each crest cluster
     x.style.left = centerLocal + 'px';
     var xW = x.offsetWidth || 8;
     if (homeBlock) {
@@ -1727,7 +1732,9 @@
       var slideN = cards.length;
       if (slideN === 0) continue;
 
-      var fitKey = avail + ':' + gapPx + ':' + slideN + ':' + cardH;
+      // Keep card edges from touching the next/prev slide mid-swipe.
+      var slidePadX = Math.max(8, Math.round(shellW * 0.025));
+      var fitKey = avail + ':' + gapPx + ':' + slideN + ':' + cardH + ':' + slidePadX;
       if (slide.getAttribute('data-dba-fit') === fitKey) continue;
 
       // Drop legacy sep nodes — spacing is CSS gap on the slide.
@@ -1739,6 +1746,9 @@
       slide.style.gap = gapPx > 0 ? (gapPx + 'px') : '';
       slide.style.paddingTop = Math.max(4, Math.round(shellW * 0.01)) + 'px';
       slide.style.paddingBottom = '0';
+      slide.style.paddingLeft = slidePadX + 'px';
+      slide.style.paddingRight = slidePadX + 'px';
+      if (shell) shell.style.setProperty('--dba-int-slide-pad-x', slidePadX + 'px');
 
       for (var i = 0; i < cards.length; i++) {
         cards[i].style.flex = '0 0 ' + cardH + 'px';

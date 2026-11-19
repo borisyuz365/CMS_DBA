@@ -57,7 +57,7 @@ const BANNER = {
     // Match column sized above a single-line legal strip (~12px).
     match: {
       pillH: 8, pillFont: 6, pillPx: 5,
-      teamFont: 7, crest: 18, teamGap: 3,
+      teamFont: 7, crest: 20, teamGap: 3,
       oddsFont: 6.5, oddsH: 7.5, oddDot: 2,
       oddsWeight: 600,
       // 1 / 2 sit this many px left/right of the ad centre (not on the crests).
@@ -83,7 +83,7 @@ const BANNER = {
     ctaPx: 5,
     match: {
       pillH: 7, pillFont: 5, pillPx: 2.5,
-      teamFont: 6, crest: 15, teamGap: 2,
+      teamFont: 6, crest: 17, teamGap: 2,
       oddsFont: 5.5, oddsH: 6.5, oddDot: 2,
       oddsWeight: 600,
       oddsSpread: 24,
@@ -233,7 +233,7 @@ function BannerMatchSection({ match, config, dense = false, alignKey = 0 }) {
           centerLocal = (adMid - rowRect.left) / rowRect.width * row.offsetWidth;
         }
       }
-      const xGap = 2; // px between dash and each name cluster
+      const xGap = 3; // px between dash and each crest cluster
 
       x.style.left = `${centerLocal}px`;
       const xW = x.offsetWidth || 8;
@@ -1013,7 +1013,9 @@ export default function AdPreview({
     ) : null
   );
 
-  const renderMatchCarousel = (d, { cardGap, columnSx, bannerDense, pillPad, fillCards, legacyCard } = {}) => (
+  const renderMatchCarousel = (d, {
+    cardGap, columnSx, bannerDense, pillPad, fillCards, legacyCard, slidePadX = 0,
+  } = {}) => (
     <MatchCarouselViewport
       matchSlideCount={matchSlideCount}
       matchesPerSlide={matchesPerSlide}
@@ -1048,6 +1050,10 @@ export default function AdPreview({
               display: 'flex', flexDirection: 'column',
               gap: legacyCard ? 0 : `${cardGap ?? d.rowGap}px`,
               ...innerSx,
+              ...(slidePadX ? {
+                px: `${slidePadX}px`,
+                boxSizing: 'border-box',
+              } : {}),
               ...(fillCards ? { height: '100%', minHeight: 0, flex: '1 1 auto' } : {}),
               ...(legacyCard ? {
                 flex: '1 1 auto',
@@ -1446,6 +1452,8 @@ export default function AdPreview({
           fillCards: false,
           cardGap,
           legacyCard: { height: cardH, gap: cardGap },
+          // Side pad on each slide so neighbouring game cards don't kiss mid-swipe.
+          slidePadX: Math.max(8, Math.round(w * 0.025)),
           columnSx: {
             flex: '1 1 0',
             minHeight: 0,

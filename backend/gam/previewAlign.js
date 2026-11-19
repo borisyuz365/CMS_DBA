@@ -11,6 +11,20 @@ const CID_FOR_COUNTRY = {
 
 const LATAM_COUNTRIES = new Set(['CO', 'CL', 'PE', 'EC', 'MX']);
 
+// bookamkers-id-hack: bake a different GetPayload bmid into the GAM snippet
+// while keeping CMS bookmaker identity / branding / affiliate on the real id.
+const FEED_BMID_OVERRIDES = {
+  233: 42, // InqaBet → Betsson feed
+};
+
+function resolveFeedBmid(bmid) {
+  const n = parseInt(bmid, 10);
+  if (!Number.isFinite(n)) return bmid;
+  return Object.prototype.hasOwnProperty.call(FEED_BMID_OVERRIDES, n)
+    ? FEED_BMID_OVERRIDES[n]
+    : n;
+}
+
 /** Effective /GetPayload lang — mirrors AdsGeneratorService overrides (use explicit ids). */
 function feedLangForCountry(country, cmsLangId) {
   if (country === 'BR') return 31;
@@ -24,11 +38,12 @@ function buildFeedUrl({ country, bmid, cmsLangId, sizeId, feedBaseUrl, payloadLi
   const cidParam = cidNumeric != null ? cidNumeric : country;
   const lang = feedLangForCountry(country, cmsLangId);
   const placment = placementForSize(sizeId);
+  const feedBmid = resolveFeedBmid(bmid);
   // Core market identity is baked. Targeting context (OS / network / campaign /
   // price / maturity / scope / ordering) is attached separately for Bet365 so
   // dba-runtime can encodeURIComponent each value — same as legacy dba_service_url().
   let url = `${base}/GetPayload?cid=${encodeURIComponent(cidParam)}`
-    + `&bmid=${bmid}`
+    + `&bmid=${feedBmid}`
     + `&lang=${lang}`
     + `&placment=${encodeURIComponent(placment)}`;
   if (payloadLink) {
@@ -127,10 +142,11 @@ const BI_UID_PATTERNS = [
  */
 function buildBiAttrs({ country, bmid, cmsLangId, sizeId, payloadLink }) {
   if (!Number.isFinite(bmid)) return '';
+  const feedBmid = resolveFeedBmid(bmid);
   const cidNumeric = CID_FOR_COUNTRY[country];
   return [
     'data-bi="1"',
-    `data-bi-bmid="${bmid}"`,
+    `data-bi-bmid="${feedBmid}"`,
     `data-bi-country="${cidNumeric != null ? cidNumeric : country}"`,
     `data-bi-lang="${feedLangForCountry(country, cmsLangId)}"`,
     `data-bi-format="${placementForSize(sizeId)}"`,
