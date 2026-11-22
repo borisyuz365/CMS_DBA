@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Box, Typography, Button, IconButton, TextField, Select, MenuItem, FormControl,
+  Box, Typography, Button, IconButton, TextField, Select, MenuItem, FormControl, InputLabel,
   Table, TableHead, TableBody, TableRow, TableCell, TableContainer, Paper, TableSortLabel,
   Drawer, Tabs, Tab, Dialog, DialogTitle, DialogContent, DialogActions, DialogContentText,
   Alert, InputAdornment, Snackbar, Stack, Tooltip, Menu, Autocomplete,
@@ -42,7 +42,7 @@ export default function DbaBookmakers() {
   const [formOpen, setFormOpen] = useState(false);
   const [formMode, setFormMode] = useState('add');
   const [formInitial, setFormInitial] = useState(null);
-  const [formDefaultCountry, setFormDefaultCountry] = useState('US');
+  const [formDefaultCountry, setFormDefaultCountry] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [confirmPublish, setConfirmPublish] = useState(null);
   const [showBanner, setShowBanner] = useState(false);
@@ -84,7 +84,7 @@ export default function DbaBookmakers() {
     else { setSortKey(key); setSortDir('asc'); }
   };
 
-  const handleAdd = () => { setFormMode('add'); setFormInitial(null); setFormDefaultCountry(countryFilter === 'all' ? 'US' : countryFilter); setFormOpen(true); };
+  const handleAdd = () => { setFormMode('add'); setFormInitial(null); setFormDefaultCountry(null); setFormOpen(true); };
   const handleEdit = (bm, cc) => { setFormMode('edit'); setFormInitial(bm); setFormDefaultCountry(cc); setFormOpen(true); };
 
   const handleSave = async (bm) => {
@@ -435,11 +435,13 @@ function BookmakerForm({ open, mode, initial, defaultCountry, configuredBookmake
       const v = {};
       if (initial?.variants) {
         Object.entries(initial.variants).forEach(([cc, val]) => { v[cc] = { affiliate: val.affiliate, licenseNumber: val.licenseNumber || '', status: val.status }; });
-      } else {
-        v[defaultCountry] = { affiliate: '', licenseNumber: '', status: 'draft' };
       }
+      // Add mode starts with no country tabs — user picks via "Select country".
       setVariants(v);
-      setActiveCC(defaultCountry in v ? defaultCountry : Object.keys(v)[0]);
+      const firstCc = defaultCountry && defaultCountry in v
+        ? defaultCountry
+        : Object.keys(v)[0] || null;
+      setActiveCC(firstCc);
       setErrors({});
       setTouched(false);
     }
@@ -497,6 +499,7 @@ function BookmakerForm({ open, mode, initial, defaultCountry, configuredBookmake
     const e = {};
     if (!selectedBookmaker) e.bookmaker = 'Pick a bookmaker from the pool';
     if (!defaultLogo) e.logo = 'Default logo is missing';
+    if (Object.keys(variants).length === 0) e.countries = 'Select at least one country';
     const perCountry = {};
     Object.entries(variants).forEach(([cc, v]) => {
       const ce = {};
@@ -551,13 +554,13 @@ function BookmakerForm({ open, mode, initial, defaultCountry, configuredBookmake
     setActiveCC(cc);
     setAddCountryMenuAnchor(null);
     setTouched(true);
+    setErrors((er) => ({ ...er, countries: null }));
   };
 
   const removeCountryVariant = (cc) => {
-    if (ccList.length === 1) return;
     const next = { ...variants }; delete next[cc];
     setVariants(next);
-    setActiveCC(Object.keys(next)[0]);
+    setActiveCC(Object.keys(next)[0] || null);
     setTouched(true);
   };
 
@@ -781,20 +784,55 @@ function BookmakerForm({ open, mode, initial, defaultCountry, configuredBookmake
             <Typography sx={{ fontSize: 11, fontWeight: 600, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
               Per-country configuration · {ccList.length} {ccList.length === 1 ? 'country' : 'countries'}
             </Typography>
-            <Button size="small" variant="outlined" startIcon={<AddIcon />}
-              disabled={availableCountries.length === 0}
-              onClick={(e) => setAddCountryMenuAnchor(e.currentTarget)}>Add country</Button>
-            <Menu open={!!addCountryMenuAnchor} anchorEl={addCountryMenuAnchor} onClose={() => setAddCountryMenuAnchor(null)}>
-              {availableCountries.map((c) => (
-                <MenuItem key={c.code} onClick={() => addCountryVariant(c.code)}>
-                  <Box component="span" sx={{ mr: 1 }}>{c.flag}</Box>
-                  {c.name}
-                  <Box component="span" sx={{ ml: 'auto', pl: 2, fontSize: 11, color: 'text.secondary' }}>{c.code}</Box>
-                </MenuItem>
-              ))}
-            </Menu>
+            {ccList.length > 0 && (
+              <>
+                <Button size="small" variant="outlined" startIcon={<AddIcon />}
+                  disabled={availableCountries.length === 0}
+                  onClick={(e) => setAddCountryMenuAnchor(e.currentTarget)}>Add country</Button>
+                <Menu open={!!addCountryMenuAnchor} anchorEl={addCountryMenuAnchor} onClose={() => setAddCountryMenuAnchor(null)}>
+                  {availableCountries.map((c) => (
+                    <MenuItem key={c.code} onClick={() => addCountryVariant(c.code)}>
+                      <Box component="span" sx={{ mr: 1 }}>{c.flag}</Box>
+                      {c.name}
+                      <Box component="span" sx={{ ml: 'auto', pl: 2, fontSize: 11, color: 'text.secondary' }}>{c.code}</Box>
+                    </MenuItem>
+                  ))}
+                </Menu>
+              </>
+            )}
           </Stack>
 
+          {ccList.length === 0 ? (
+            <Box sx={{ mb: 2 }}>
+              <FormControl size="small" fullWidth error={!!errors.countries}>
+                <InputLabel id="dba-add-country-label">Select country</InputLabel>
+                <Select
+                  labelId="dba-add-country-label"
+                  label="Select country"
+                  value=""
+                  onChange={(e) => {
+                    const cc = e.target.value;
+                    if (cc) addCountryVariant(cc);
+                  }}
+                >
+                  {DBA_COUNTRIES.map((c) => (
+                    <MenuItem key={c.code} value={c.code}>
+                      <Box component="span" sx={{ mr: 1 }}>{c.flag}</Box>
+                      {c.name}
+                      <Box component="span" sx={{ ml: 1, fontSize: 11, color: 'text.secondary' }}>{c.code}</Box>
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              {errors.countries && (
+                <Typography color="error" sx={{ fontSize: 13, mt: 1 }}>{errors.countries}</Typography>
+              )}
+              <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 1 }}>
+                Pick the first market to configure. You can add more countries after this.
+              </Typography>
+            </Box>
+          ) : (
+          <>
           <Tabs
             value={activeCC}
             onChange={(_, v) => setActiveCC(v)}
@@ -828,11 +866,9 @@ function BookmakerForm({ open, mode, initial, defaultCountry, configuredBookmake
                     <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>Variant for {activeCC}</Typography>
                   </Box>
                 </Stack>
-                {ccList.length > 1 && (
-                  <IconButton size="small" color="error" onClick={() => removeCountryVariant(activeCC)}>
-                    <DeleteIcon fontSize="small" />
-                  </IconButton>
-                )}
+                <IconButton size="small" color="error" onClick={() => removeCountryVariant(activeCC)} aria-label="Remove country">
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
               </Stack>
 
               <TextField
@@ -901,6 +937,8 @@ function BookmakerForm({ open, mode, initial, defaultCountry, configuredBookmake
                 {activeV?.status === 'draft' ? `Hidden from live ads in ${activeCountryObj?.name}.` : `Visible in all live DBA ads served to ${activeCountryObj?.name}.`}
               </Typography>
             </Paper>
+          )}
+          </>
           )}
         </Box>
 
