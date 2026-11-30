@@ -323,7 +323,6 @@ CREATE TABLE IF NOT EXISTS bp_promotions (
   header_main_color      VARCHAR(20)     NOT NULL DEFAULT '#ffffff',
   header_secondary_text  TEXT            NOT NULL,
   header_secondary_color VARCHAR(20)     NOT NULL DEFAULT '#ffffff',
-  header_image_url       VARCHAR(1024)   DEFAULT NULL,
   -- Lifecycle
   active                 TINYINT(1)      NOT NULL DEFAULT 1,
   created_at             TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
@@ -348,9 +347,14 @@ SET @cnt := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA 
 SET @sql := IF(@cnt = 0, 'ALTER TABLE bp_promotions ADD COLUMN cid INT UNSIGNED DEFAULT NULL AFTER name, ADD INDEX idx_bp_targeting (cid, platform, active)', 'SELECT 1');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
--- Idempotent: add header_image_height when re-applying schema to an existing DB.
+-- Header image / badge was removed from the interstitial. Drop the columns on
+-- existing databases (no-op when the table was created without them).
 SET @cnt := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bp_promotions' AND COLUMN_NAME = 'header_image_height');
-SET @sql := IF(@cnt = 0, 'ALTER TABLE bp_promotions ADD COLUMN header_image_height SMALLINT UNSIGNED NOT NULL DEFAULT 110 AFTER header_image_url', 'SELECT 1');
+SET @sql := IF(@cnt > 0, 'ALTER TABLE bp_promotions DROP COLUMN header_image_height', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @cnt := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bp_promotions' AND COLUMN_NAME = 'header_image_url');
+SET @sql := IF(@cnt > 0, 'ALTER TABLE bp_promotions DROP COLUMN header_image_url', 'SELECT 1');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- Idempotent: add background-type columns when re-applying schema to an existing DB.
@@ -378,6 +382,11 @@ CREATE TABLE IF NOT EXISTS bp_bookies (
   title_text_color VARCHAR(20)   NOT NULL DEFAULT '#ffffff',
   cta_text         TEXT          NOT NULL,
   cta_text_color   VARCHAR(20)   NOT NULL DEFAULT '#ffffff',
+  cta_button_color VARCHAR(20)   NOT NULL DEFAULT '#2196FF',
+  -- Full-card vertical gradient (top → bottom). Angle 180 = CSS top-to-bottom.
+  gradient_color_1 VARCHAR(20)   DEFAULT NULL,
+  gradient_color_2 VARCHAR(20)   DEFAULT NULL,
+  gradient_angle   SMALLINT      NOT NULL DEFAULT 180,
   strip_color_1    VARCHAR(20)   DEFAULT NULL,
   strip_color_2    VARCHAR(20)   DEFAULT NULL,
   logo_image_url   VARCHAR(1024) DEFAULT NULL,
@@ -405,6 +414,25 @@ PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 -- Idempotent: add subtitle_text_color when re-applying schema to an existing DB.
 SET @cnt := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bp_bookies' AND COLUMN_NAME = 'subtitle_text_color');
 SET @sql := IF(@cnt = 0, 'ALTER TABLE bp_bookies ADD COLUMN subtitle_text_color VARCHAR(20) DEFAULT NULL AFTER subtitle_text', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- Idempotent: card background is a two-stop gradient. Top stop is backfilled
+-- from the old strip colour; the bottom stop is filled in by the CMS on save
+-- (a darker shade of the top) when it is still null.
+SET @cnt := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bp_bookies' AND COLUMN_NAME = 'gradient_color_1');
+SET @sql := IF(@cnt = 0, 'ALTER TABLE bp_bookies ADD COLUMN gradient_color_1 VARCHAR(20) DEFAULT NULL AFTER cta_text_color, ADD COLUMN gradient_color_2 VARCHAR(20) DEFAULT NULL AFTER gradient_color_1, ADD COLUMN gradient_angle SMALLINT NOT NULL DEFAULT 180 AFTER gradient_color_2', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+UPDATE bp_bookies
+   SET gradient_color_1 = strip_color_1
+ WHERE (gradient_color_1 IS NULL OR gradient_color_1 = '')
+   AND strip_color_1 IS NOT NULL
+   AND strip_color_1 <> ''
+   AND UPPER(strip_color_1) <> '#000000';
+
+-- Idempotent: CTA button fill. Existing rows keep the current blue.
+SET @cnt := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bp_bookies' AND COLUMN_NAME = 'cta_button_color');
+SET @sql := IF(@cnt = 0, 'ALTER TABLE bp_bookies ADD COLUMN cta_button_color VARCHAR(20) NOT NULL DEFAULT ''#2196FF'' AFTER cta_text_color', 'SELECT 1');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- Idempotent: lang / publisher / campaign targeting (NULL = match any).

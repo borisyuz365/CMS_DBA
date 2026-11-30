@@ -6,16 +6,23 @@
 // onto black so clients (e.g. Android Color.parseColor) always get opaque hex.
 //
 // Logo_Image_URL defaults to the bookmaker CDN round logo (no DB required).
-// Strip_Color uses the CMS override when set; optional brand-colour fallback
-// from bookmakerBrandCache when that module is available (CMS process only —
-// bp-service intentionally has no MSSQL; do not hard-require the cache here).
+// Card fill is a vertical gradient using the existing colour keys:
+// Strip_Color (top / main) → Section_BG_Color (bottom, a darker shade of the top).
+// A blank top stop falls back to a stored strip colour, then the bookmaker
+// primary from bookmakerBrandCache when that module is available
+// (CMS process only — bp-service intentionally has no MSSQL; do not
+// hard-require the cache here).
 
 const ITALY_CID = 3;
 const PLATFORM_BY_APP_TYPE = { '1': 'iOS', '2': 'Android' };
 
 // Same CDN pattern as the BP Editor preview / bookmakerBrandCache.
+// Wider than the old strip lockup — the logo is now the centered hero of the card.
 const LOGO_BASE =
-  'https://imagecache.365scores.com/image/upload/f_webp,w_80,c_limit,q_auto,dpr_2,d_Bookmakers:Round:default.png/v101/Bookmakers/';
+  'https://imagecache.365scores.com/image/upload/f_webp,w_200,c_limit,q_auto,dpr_2,d_Bookmakers:Round:default.png/v101/Bookmakers/';
+
+const CARD_GRADIENT_ANGLE = 180;
+const CARD_GRADIENT_DARKEN = 0.42;
 
 let brandCache = null;
 try {
@@ -125,8 +132,30 @@ function resolveStripColor(bookie) {
   const override = bookie.stripColor
     || (Array.isArray(bookie.stripColors) ? bookie.stripColors[0] : null);
   const fromCms = toHexColorOrNull(override);
-  if (fromCms) return fromCms;
+  // #000000 was stored by an old editor bug, not a real strip override.
+  if (fromCms && fromCms !== '#000000') return fromCms;
   return brandCache?.brandColor(bookie.bmid) || null;
+}
+
+/** Scale an #RRGGBB toward black. `amount` 0 keeps the colour; 1 is black. */
+function darkenHex(input, amount = CARD_GRADIENT_DARKEN) {
+  const hex = toHexColorOrNull(input);
+  if (!hex) return null;
+  const scale = 1 - Math.max(0, Math.min(1, amount));
+  const n = parseInt(hex.slice(1), 16);
+  return rgbToHex(((n >> 16) & 255) * scale, ((n >> 8) & 255) * scale, (n & 255) * scale);
+}
+
+function resolveCardGradient(bookie) {
+  // Direction is fixed top → bottom. The main colour is the CMS override when
+  // set, otherwise the bookmaker logo background. The bottom stop is always a
+  // darker shade of that same colour.
+  const fromLogo = toHexColorOrNull(brandCache?.brandColor(bookie.bmid));
+  const top = toHexColorOrNull(bookie.gradientColor1)
+    || fromLogo
+    || resolveStripColor(bookie);
+  const bottom = top ? darkenHex(top) : null;
+  return { top, bottom, angle: CARD_GRADIENT_ANGLE };
 }
 
 function resolveLogoUrl(bookie) {
@@ -157,7 +186,8 @@ function formatVersion(v, { uc } = {}) {
         Text:  v.header.secondaryTitle.text,
         Color: toHexColor(v.header.secondaryTitle.color),
       },
-      ImageURL:        absolutizeAssetUrl(v.header.imageUrl),
+      // Kept for current clients. Always empty; a later release removes the key.
+      ImageURL: null,
     },
     Page_Background_Color: toHexColor(v.pageBgColor),
     Page_Background: {
@@ -179,19 +209,23 @@ function formatVersion(v, { uc } = {}) {
           }))
         : undefined,
     } : null,
-    Bookies: v.bookies.map((b) => ({
-      BMID:             b.bmid,
-      Section_BG_Color: toHexColor(b.sectionBgColor),
-      Title_Text:       b.titleText,
-      Title_Text_Color: toHexColor(b.titleTextColor),
-      Subtitle_Text:       b.subtitleText,
-      Subtitle_Text_Color: toHexColorOrNull(b.subtitleTextColor),
-      CTA_Text:         b.ctaText,
-      CTA_Text_Color:   toHexColor(b.ctaTextColor),
-      Strip_Color:      resolveStripColor(b),
-      Click_URL:        b.clickUrl,
-      Logo_Image_URL:   resolveLogoUrl(b),
-    })),
+    Bookies: v.bookies.map((b) => {
+      const gradient = resolveCardGradient(b);
+      return {
+        BMID:                b.bmid,
+        Section_BG_Color:    gradient.bottom,
+        Title_Text:          b.titleText,
+        Title_Text_Color:    toHexColor(b.titleTextColor),
+        Subtitle_Text:       b.subtitleText,
+        Subtitle_Text_Color: toHexColorOrNull(b.subtitleTextColor),
+        CTA_Text:            b.ctaText,
+        CTA_Text_Color:      toHexColor(b.ctaTextColor),
+        CTA_Button_Color:    toHexColor(b.ctaButtonColor) || '#2196FF',
+        Strip_Color:         gradient.top,
+        Click_URL:           b.clickUrl,
+        Logo_Image_URL:      resolveLogoUrl(b),
+      };
+    }),
   };
 }
 
@@ -202,5 +236,8 @@ module.exports = {
   absolutizeAssetUrl,
   toHexColor,
   toHexColorOrNull,
+  darkenHex,
+  CARD_GRADIENT_ANGLE,
+  CARD_GRADIENT_DARKEN,
   formatVersion,
 };

@@ -6,7 +6,7 @@ const options = {
     openapi: '3.0.3',
     info: {
       title: 'BP Service API',
-      version: '1.1.0',
+      version: '1.2.0',
       description:
         'Betting Promotion (BP) API — split across two services.\n\n' +
         '**Public runtime (mobile clients)** — `bp-service` microservice:\n' +
@@ -131,7 +131,7 @@ const options = {
                 ImageURL:        {
                   type: 'string',
                   nullable: true,
-                  description: 'null means no header image — clients should not reserve space above the titles.',
+                  description: 'Optional header image. Always null in this release; clients should not reserve space. The key will be removed in a later release.',
                 },
               },
             },
@@ -186,20 +186,33 @@ const options = {
           type: 'object',
           properties: {
             BMID:                { type: 'integer' },
-            Section_BG_Color:    { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$', example: '#1A2340' },
             Title_Text:          { type: 'string' },
             Title_Text_Color:    { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$', example: '#FFFFFF' },
             Subtitle_Text:       { type: 'string', nullable: true },
             Subtitle_Text_Color: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$', nullable: true, example: '#999999' },
             CTA_Text:            { type: 'string' },
             CTA_Text_Color:      { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$', example: '#FFFFFF' },
+            CTA_Button_Color:    {
+              type: 'string',
+              pattern: '^#[0-9A-Fa-f]{6}$',
+              example: '#2196FF',
+              description: 'CTA button fill. Defaults to #2196FF.',
+            },
+            Section_BG_Color:    {
+              type: 'string',
+              pattern: '^#[0-9A-Fa-f]{6}$',
+              nullable: true,
+              example: '#014735',
+              description:
+                'Bottom stop of the bookie card gradient (darker shade of Strip_Color). New clients should paint a vertical gradient from Strip_Color to this colour. Legacy clients that fill the card body with this colour still work.',
+            },
             Strip_Color:         {
               type: 'string',
               pattern: '^#[0-9A-Fa-f]{6}$',
               nullable: true,
               example: '#027B5B',
               description:
-                'Single strip colour. Defaults to the bookmaker primary colour from T_BET_BOOKMAKERS.COLOR when not overridden in the CMS.',
+                'Top stop of the bookie card gradient (main / logo-background colour). Defaults to the bookmaker primary from T_BET_BOOKMAKERS.COLOR when not overridden in the CMS.',
             },
             Click_URL:           { type: 'string' },
             Logo_Image_URL:      {
@@ -248,8 +261,6 @@ const options = {
               properties: {
                 mainTitle:      { $ref: '#/components/schemas/CMSTextColor' },
                 secondaryTitle: { $ref: '#/components/schemas/CMSTextColor' },
-                imageUrl:       { type: 'string', nullable: true },
-                imageHeight:    { type: 'integer', default: 110 },
               },
             },
             legal: {
@@ -292,14 +303,16 @@ const options = {
           properties: {
             position:       { type: 'integer' },
             bmid:           { type: 'integer' },
-            sectionBgColor: { type: 'string', default: '#12193A' },
             titleText:      { type: 'string' },
             titleTextColor: { type: 'string', default: '#ffffff' },
             subtitleText:      { type: 'string', nullable: true },
             subtitleTextColor: { type: 'string', nullable: true, default: '#999999', pattern: '^#[0-9A-Fa-f]{6}$' },
             ctaText:        { type: 'string' },
             ctaTextColor:   { type: 'string', default: '#FFFFFF', pattern: '^#[0-9A-Fa-f]{6}$' },
-            stripColors:    { type: 'array', items: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' }, maxItems: 2 },
+            ctaButtonColor: { type: 'string', default: '#2196FF', pattern: '^#[0-9A-Fa-f]{6}$', description: 'CTA button fill.' },
+            gradientColor1: { type: 'string', nullable: true, pattern: '^#[0-9A-Fa-f]{6}$', description: 'Card gradient top. Null uses the bookmaker primary colour.' },
+            gradientColor2: { type: 'string', nullable: true, pattern: '^#[0-9A-Fa-f]{6}$', description: 'Card gradient bottom. Null uses a darker shade of the top stop.' },
+            gradientAngle:  { type: 'integer', default: 180 },
             logoImageUrl:   { type: 'string', nullable: true },
             clickUrl:       { type: 'string' },
           },

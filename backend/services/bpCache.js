@@ -31,15 +31,15 @@ const LOAD_QUERY = `
     p.bg_gradient_angle, p.bg_image_url,
     p.header_main_text,       p.header_main_color,
     p.header_secondary_text,  p.header_secondary_color,
-    p.header_image_url,       p.header_image_height,
     p.legal_enabled, p.legal_text, p.legal_color, p.legal_link,
     p.legal_reg_logo1_link, p.legal_reg_logo2_link,
     b.position,       b.bmid,
     b.section_bg_color,
     b.title_text,     b.title_text_color,
     b.subtitle_text,  b.subtitle_text_color,
-    b.cta_text,       b.cta_text_color,
-    b.strip_color_1,  b.strip_color_2,
+    b.cta_text,       b.cta_text_color, b.cta_button_color,
+    b.gradient_color_1, b.gradient_color_2, b.gradient_angle,
+    b.strip_color_1,
     b.logo_image_url, b.click_url
   FROM bp_promotions p
   LEFT JOIN bp_bookies b ON b.promotion_id = p.id
@@ -71,8 +71,6 @@ function buildVersions(rows) {
         header: {
           mainTitle:      { text: r.header_main_text,      color: r.header_main_color },
           secondaryTitle: { text: r.header_secondary_text, color: r.header_secondary_color },
-          imageUrl:       r.header_image_url,
-          imageHeight:    r.header_image_height || 110,
         },
         legal: {
           enabled: !!r.legal_enabled,
@@ -92,13 +90,19 @@ function buildVersions(rows) {
       map.get(r.id).bookies.push({
         position:       r.position,
         bmid:           r.bmid,
-        sectionBgColor: r.section_bg_color || '#12193A',
+        sectionBgColor: r.section_bg_color || null,
         titleText:         r.title_text,
         titleTextColor:    r.title_text_color,
         subtitleText:      r.subtitle_text      || null,
         subtitleTextColor: r.subtitle_text_color|| null,
         ctaText:           r.cta_text,
         ctaTextColor:   r.cta_text_color,
+        ctaButtonColor: r.cta_button_color || '#2196FF',
+        gradientColor1: r.gradient_color_1
+          || (r.strip_color_1 && String(r.strip_color_1).toUpperCase() !== '#000000' ? r.strip_color_1 : null),
+        gradientColor2: r.gradient_color_2 || null,
+        gradientAngle:  r.gradient_angle != null ? Number(r.gradient_angle) : 180,
+        stripColor:     r.strip_color_1 || null,
         stripColors:    [r.strip_color_1].filter(Boolean),
         logoImageUrl:   r.logo_image_url,
         clickUrl:       r.click_url,
