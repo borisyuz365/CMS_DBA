@@ -202,9 +202,30 @@ curl -s https://cms-dba.sportifier.com/api/dba/bookmakers | python3 -c \
 
 | Job | When | Action |
 |-----|------|--------|
-| `dba-schema` | New RDS or schema change | Apply `backend/db/schema.sql` |
+| `dba-schema` | New RDS or schema change | Manual workflow **Apply schema** (below) |
 | `dba-seed` | New environment / empty DB | Run `importFromSheets.js` **or** restore `dba_seed.sql` |
 | `cms-deploy` | Every release | Deploy container with `MYSQL_*` secrets; **no re-seed** unless intentional |
+
+### Apply schema (GitHub Actions)
+
+Workflow: [`.github/workflows/apply-schema.yml`](../.github/workflows/apply-schema.yml) — `workflow_dispatch` only (never on push/merge).
+
+1. GitHub → **Actions** → **Apply schema** → **Run workflow**
+2. Choose branch (schema file from that tip) and environment: `cms-dba-qa` or `cms-dba-prod`
+3. Job checks out the repo, runs `backend/db/schema.sql` via `mysql:8.4` client container, then smoke-checks that `bp_promotions` / `bp_bookies` exist and `bp_bookies.cta_button_color` is present
+
+**GitHub Environment secrets** (required on both `cms-dba-qa` and `cms-dba-prod`):
+
+| Secret | Notes |
+|--------|--------|
+| `MYSQL_HOST` | RDS endpoint reachable from the Actions runner |
+| `MYSQL_USER` | App DB user with DDL rights on the target database |
+| `MYSQL_PASSWORD` | |
+| `MYSQL_DATABASE` | `dba_cms` (prod) / `dba_cms_qa` (QA) |
+
+Optional Environment **variable**: `MYSQL_PORT` (default `3306`).
+
+The runner must be able to reach RDS on that port (VPC self-hosted runner or equivalent network path). Until secrets + connectivity are wired, the workflow is present but will fail at the show-target step.
 
 **Do not** rely on local Docker defaults (`cms` / `cmspass` @ `127.0.0.1`) in production.
 

@@ -1,0 +1,92 @@
+name: Apply schema
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        required: true
+        type: choice
+        options:
+          - cms-dba-qa
+          - cms-dba-prod
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show target (no secrets)
+        env:
+          MYSQL_HOST: ${{ secrets.MYSQL_HOST }}
+          MYSQL_DATABASE: ${{ secrets.MYSQL_DATABASE }}
+          MYSQL_PORT: ${{ vars.MYSQL_PORT }}
+        run: |
+          set -euo pipefail
+          echo "Environment: ${{ inputs.environment }}"
+          echo "Host: ${MYSQL_HOST:?MYSQL_HOST secret is required}"
+          echo "Database: ${MYSQL_DATABASE:?MYSQL_DATABASE secret is required}"
+          echo "Port: ${MYSQL_PORT:-3306}"
+          echo "Schema file: backend/db/schema.sql"
+          test -f backend/db/schema.sql
+
+      - name: Apply backend/db/schema.sql
+        env:
+          MYSQL_HOST: ${{ secrets.MYSQL_HOST }}
+          MYSQL_USER: ${{ secrets.MYSQL_USER }}
+          MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
+          MYSQL_DATABASE: ${{ secrets.MYSQL_DATABASE }}
+          MYSQL_PORT: ${{ vars.MYSQL_PORT }}
+        run: |
+          set -euo pipefail
+          docker run --rm -i \
+            -e MYSQL_PWD="${MYSQL_PASSWORD:?MYSQL_PASSWORD secret is required}" \
+            mysql:8.4 \
+            mysql \
+              -h "${MYSQL_HOST}" \
+              -P "${MYSQL_PORT:-3306}" \
+              -u "${MYSQL_USER:?MYSQL_USER secret is required}" \
+              "${MYSQL_DATABASE}" \
+            < backend/db/schema.sql
+
+      - name: Smoke verify tables and columns
+        env:
+          MYSQL_HOST: ${{ secrets.MYSQL_HOST }}
+          MYSQL_USER: ${{ secrets.MYSQL_USER }}
+          MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
+          MYSQL_DATABASE: ${{ secrets.MYSQL_DATABASE }}
+          MYSQL_PORT: ${{ vars.MYSQL_PORT }}
+        run: |
+          set -euo pipefail
+          run_sql() {
+            docker run --rm -i \
+              -e MYSQL_PWD="${MYSQL_PASSWORD}" \
+              mysql:8.4 \
+              mysql \
+                -h "${MYSQL_HOST}" \
+                -P "${MYSQL_PORT:-3306}" \
+                -u "${MYSQL_USER}" \
+                -N \
+                "${MYSQL_DATABASE}" \
+                -e "$1"
+          }
+
+          for table in bp_promotions bp_bookies; do
+            count="$(run_sql "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${table}';")"
+            if [ "${count}" != "1" ]; then
+              echo "Missing table: ${table}"
+              exit 1
+            fi
+            echo "OK table: ${table}"
+          done
+
+          col="$(run_sql "SHOW COLUMNS FROM bp_bookies LIKE 'cta_button_color';")"
+          if [ -z "${col}" ]; then
+            echo "Missing column: bp_bookies.cta_button_color"
+            exit 1
+          fi
+          echo "OK column: bp_bookies.cta_button_color"
+          echo "Schema apply verified."
